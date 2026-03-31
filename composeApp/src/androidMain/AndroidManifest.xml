@@ -20,11 +20,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- OAuth redirect intent filter -->
-            <intent-filter android:autoVerify="true">
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.omnidrive.app" android:host="oauth2redirect" />
+                <data android:scheme="org.sourendu.omnidrive" android:host="oauth2redirect" />
             </intent-filter>
         </activity>
     </application>

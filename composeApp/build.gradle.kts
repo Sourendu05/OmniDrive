@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -106,12 +107,12 @@ android {
         versionName = "1.0"
 
         // Securely read the OAuth Client ID from local.properties (which is ignored by Git)
-        val properties = java.util.Properties()
+        val properties = Properties()
         val localPropertiesFile = project.rootProject.file("local.properties")
         if (localPropertiesFile.exists()) {
             properties.load(localPropertiesFile.inputStream())
         }
-        val googleClientId = properties.getProperty("GOOGLE_OAUTH_CLIENT_ID") ?: ""
+        val googleClientId = properties.getProperty("GOOGLE_OAUTH_CLIENT_ID_ANDROID") ?: ""
         manifestPlaceholders["googleOAuthClientId"] = googleClientId
     }
     packaging {
