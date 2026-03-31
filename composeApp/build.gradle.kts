@@ -104,7 +104,15 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
-        manifestPlaceholders["googleOAuthClientId"] = "YOUR_ANDROID_CLIENT_ID"
+
+        // Securely read the OAuth Client ID from local.properties (which is ignored by Git)
+        val properties = java.util.Properties()
+        val localPropertiesFile = project.rootProject.file("local.properties")
+        if (localPropertiesFile.exists()) {
+            properties.load(localPropertiesFile.inputStream())
+        }
+        val googleClientId = properties.getProperty("GOOGLE_OAUTH_CLIENT_ID") ?: ""
+        manifestPlaceholders["googleOAuthClientId"] = googleClientId
     }
     packaging {
         resources {
