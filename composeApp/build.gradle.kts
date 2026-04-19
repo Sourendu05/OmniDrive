@@ -152,7 +152,8 @@ android {
             if (f.exists()) props.load(f.inputStream())
         }
 
-        val androidClientId = localProps.getProperty("GOOGLE_OAUTH_CLIENT_ID_ANDROID", "")
+        val androidClientIdRaw = localProps.getProperty("GOOGLE_OAUTH_CLIENT_ID_ANDROID", "")
+        val androidClientId = androidClientIdRaw.removeSurrounding("\"").removeSurrounding("'")
         // Reverse the client-ID to form the custom URI scheme used for OAuth redirects
         // e.g. "123-abc.apps.googleusercontent.com" → "com.googleusercontent.apps.123-abc"
         val reverseClientId = if (androidClientId.isNotBlank())
