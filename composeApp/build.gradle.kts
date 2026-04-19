@@ -15,10 +15,10 @@ plugins {
 kotlin {
     androidTarget {
         compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_11)
+            jvmTarget.set(JvmTarget.JVM_17)
         }
     }
-    
+
     listOf(
         iosArm64(),
         iosSimulatorArm64()
@@ -28,20 +28,20 @@ kotlin {
             isStatic = true
         }
     }
-    
+
     jvm()
-    
+
     js {
         browser()
         binaries.executable()
     }
-    
+
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
         browser()
         binaries.executable()
     }
-    
+
     sourceSets {
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
@@ -49,91 +49,154 @@ kotlin {
             implementation(libs.koin.android)
             implementation(libs.ktor.client.android)
             implementation(libs.coroutines.android)
+            implementation(libs.androidx.browser)
+            implementation(libs.androidx.security.crypto)
         }
+
         commonMain.dependencies {
-            implementation(libs.compose.runtime)
-            implementation(libs.compose.foundation)
-            implementation(libs.compose.material3)
-            implementation(libs.compose.ui)
-            implementation(libs.compose.components.resources)
-            implementation(libs.compose.uiToolingPreview)
+            // Compose — use the plugin BOM accessors so versions are always
+            // aligned with the composeMultiplatform BOM (1.10.3).
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.material3)           // BOM-managed, not libs.compose.material3
+            implementation(compose.ui)
+            implementation(compose.components.resources)
+            implementation(compose.components.uiToolingPreview)
+
+            // Lifecycle / ViewModel
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
+
+            // Dependency Injection
             implementation(libs.koin.core)
             implementation(libs.koin.compose)
+
+            // HTTP Client — Google Drive API v3
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content)
             implementation(libs.ktor.client.logging)
             implementation(libs.ktor.serialization.json)
+
+            // Kotlinx
             implementation(libs.coroutines.core)
             implementation(libs.serialization.json)
             implementation(libs.datetime)
+
+            // Navigation
             implementation(libs.voyager.navigator)
             implementation(libs.voyager.screenmodel)
             implementation(libs.voyager.koin)
+
+            // Image Loading (Drive thumbnails / preview URLs)
             implementation(libs.coil.compose)
             implementation(libs.coil.network)
+
+            // Secure Settings (token + account metadata persistence)
             implementation(libs.settings.core)
             implementation(libs.settings.coroutines)
+
+            // Utilities
             implementation(libs.uuid)
             implementation(libs.napier)
         }
+
+        // JS browser target needs its own Ktor engine
+        jsMain.dependencies {
+            implementation(libs.ktor.client.js)
+        }
+
+        // WasmJS browser target also uses the JS Ktor engine
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
         }
-        commonTest.dependencies {
-            implementation(libs.kotlin.test)
+
+        val jvmMain by getting {
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(libs.kotlinx.coroutinesSwing)
+                implementation(libs.ktor.client.okhttp)
+                // Embedded HTTP server used for the Desktop OAuth redirect callback
+                implementation(libs.ktor.server.core)
+                implementation(libs.ktor.server.cio)
+            }
         }
-        jvmMain.dependencies {
-            implementation(compose.desktop.currentOs)
-            implementation(libs.kotlinx.coroutinesSwing)
-            implementation(libs.ktor.client.okhttp)
-        }
+
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
+        }
+
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
         }
     }
 }
 
+// ─── Android ──────────────────────────────────────────────────────────────────
+
 android {
-    namespace = "org.sourendu.omnidrive"
+    namespace  = "org.sourendu.omnidrive"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
         applicationId = "org.sourendu.omnidrive"
-        minSdk = libs.versions.android.minSdk.get().toInt()
-        targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "1.0"
+        minSdk        = libs.versions.android.minSdk.get().toInt()
+        targetSdk     = libs.versions.android.targetSdk.get().toInt()
+        versionCode   = 1
+        versionName   = "1.0.0"
 
-        // Securely read the OAuth Client ID from local.properties (which is ignored by Git)
-        val properties = Properties()
-        val localPropertiesFile = project.rootProject.file("local.properties")
-        if (localPropertiesFile.exists()) {
-            properties.load(localPropertiesFile.inputStream())
+        // Read OAuth credentials from local.properties (git-ignored).
+        // Add these keys to local.properties:
+        //   GOOGLE_OAUTH_CLIENT_ID_ANDROID=<your android client id>
+        val localProps = Properties().also { props ->
+            val f = rootProject.file("local.properties")
+            if (f.exists()) props.load(f.inputStream())
         }
-        val googleClientId = properties.getProperty("GOOGLE_OAUTH_CLIENT_ID_ANDROID") ?: ""
-        manifestPlaceholders["googleOAuthClientId"] = googleClientId
+
+        val androidClientId = localProps.getProperty("GOOGLE_OAUTH_CLIENT_ID_ANDROID", "")
+        // Reverse the client-ID to form the custom URI scheme used for OAuth redirects
+        // e.g. "123-abc.apps.googleusercontent.com" → "com.googleusercontent.apps.123-abc"
+        val reverseClientId = if (androidClientId.isNotBlank())
+            androidClientId.split(".").reversed().joinToString(".")
+        else
+            "com.googleusercontent.apps.placeholder"
+
+        manifestPlaceholders["googleOAuthRedirectScheme"] = reverseClientId
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$androidClientId\"")
     }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
+
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+// ─── Android debug tooling (not in commonMain to avoid inflating other targets) ─
 
 dependencies {
     debugImplementation(libs.compose.uiTooling)
 }
+
+// ─── Desktop ──────────────────────────────────────────────────────────────────
 
 compose.desktop {
     application {
@@ -141,7 +204,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "org.sourendu.omnidrive"
+            packageName    = "OmniDrive"
             packageVersion = "1.0.0"
         }
     }

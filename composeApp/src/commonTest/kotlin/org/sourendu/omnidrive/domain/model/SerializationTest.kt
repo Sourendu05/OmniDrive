@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package org.sourendu.omnidrive.domain.model
 
 import kotlin.time.Instant
