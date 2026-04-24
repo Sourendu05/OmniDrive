@@ -10,10 +10,11 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.client.call.body
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
-data class UploadProgress(val bytesUploaded: Long, val totalBytes: Long)
+data class UploadProgress(val bytesUploaded: Long, val totalBytes: Long, val driveFileId: String? = null)
 
 class DriveUploadClient(private val httpClient: HttpClient) {
 
@@ -105,7 +106,14 @@ class DriveUploadClient(private val httpClient: HttpClient) {
             }
 
             offset = end + 1
-            emit(UploadProgress(offset.toLong(), data.size.toLong()))
+            
+            var driveFileId: String? = null
+            if (response.status.value == 200 || response.status.value == 201) {
+                val driveFile: DriveFile = response.body()
+                driveFileId = driveFile.id
+            }
+
+            emit(UploadProgress(offset.toLong(), data.size.toLong(), driveFileId))
         }
     }
 

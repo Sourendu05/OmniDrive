@@ -54,14 +54,13 @@ kotlin {
         }
 
         commonMain.dependencies {
-            // Compose — use the plugin BOM accessors so versions are always
-            // aligned with the composeMultiplatform BOM (1.10.3).
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)           // BOM-managed, not libs.compose.material3
-            implementation(compose.ui)
-            implementation(compose.components.resources)
-            implementation(compose.components.uiToolingPreview)
+            // Compose — Use direct version catalog dependencies to fix deprecation warnings
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.components.resources)
+            implementation(libs.compose.uiToolingPreview)
 
             // Lifecycle / ViewModel
             implementation(libs.androidx.lifecycle.viewmodelCompose)
@@ -93,6 +92,7 @@ kotlin {
 
             // Secure Settings (token + account metadata persistence)
             implementation(libs.settings.core)
+            implementation(libs.settings.no.arg)
             implementation(libs.settings.coroutines)
 
             // Utilities
@@ -110,15 +110,13 @@ kotlin {
             implementation(libs.ktor.client.js)
         }
 
-        val jvmMain by getting {
-            dependencies {
-                implementation(compose.desktop.currentOs)
-                implementation(libs.kotlinx.coroutinesSwing)
-                implementation(libs.ktor.client.okhttp)
-                // Embedded HTTP server used for the Desktop OAuth redirect callback
-                implementation(libs.ktor.server.core)
-                implementation(libs.ktor.server.cio)
-            }
+        jvmMain.dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation(libs.kotlinx.coroutinesSwing)
+            implementation(libs.ktor.client.okhttp)
+            // Embedded HTTP server used for the Desktop OAuth redirect callback
+            implementation(libs.ktor.server.core)
+            implementation(libs.ktor.server.cio)
         }
 
         iosMain.dependencies {

@@ -16,6 +16,8 @@ import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 class DriveApiClient(private val httpClient: HttpClient) {
     companion object {
@@ -146,5 +148,53 @@ class DriveApiClient(private val httpClient: HttpClient) {
         }
         response.throwIfNotSuccess()
         return response.readRawBytes()
+    }
+
+    suspend fun searchFiles(folderId: String, query: String, accessToken: String): List<DriveFile> {
+        val response = httpClient.get("$BASE_URL/files") {
+            bearerAuth(accessToken)
+            parameter("q", query)
+            parameter("fields", "files($DEFAULT_FILE_FIELDS)")
+        }
+        response.throwIfNotSuccess()
+        val list: DriveFileList = response.body()
+        return list.files
+    }
+
+    suspend fun downloadFileAsText(fileId: String, accessToken: String): String {
+        return downloadFileContent(fileId, accessToken).decodeToString()
+    }
+
+    suspend fun updateFileContent(fileId: String, content: ByteArray, mimeType: String, accessToken: String): DriveFile {
+        val response = httpClient.patch("https://www.googleapis.com/upload/drive/v3/files/$fileId?uploadType=media") {
+            bearerAuth(accessToken)
+            contentType(ContentType.parse(mimeType))
+            setBody(content)
+        }
+        response.throwIfNotSuccess()
+        return response.body()
+    }
+
+    suspend fun uploadFile(fileName: String, content: ByteArray, mimeType: String, parentFolderId: String, accessToken: String): DriveFile {
+        val boundary = "omnidrive_boundary_${com.benasher44.uuid.uuid4()}"
+        val metadata = Json.encodeToString(DriveFileCreateRequest(name = fileName, mimeType = mimeType, parents = listOf(parentFolderId)))
+        
+        // Build multipart/related body manually — Google requires this format,
+        // NOT multipart/form-data which Ktor's formData() produces.
+        val bodyParts = buildString {
+            append("--$boundary\r\n")
+            append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+            append(metadata)
+            append("\r\n--$boundary\r\n")
+            append("Content-Type: $mimeType\r\n\r\n")
+        }.encodeToByteArray() + content + "\r\n--$boundary--\r\n".encodeToByteArray()
+        
+        val response = httpClient.post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart") {
+            bearerAuth(accessToken)
+            contentType(ContentType.parse("multipart/related; boundary=$boundary"))
+            setBody(bodyParts)
+        }
+        response.throwIfNotSuccess()
+        return response.body()
     }
 }
