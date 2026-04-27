@@ -40,15 +40,30 @@ class OAuthManager(
             parameters.append("prompt", "select_account")
         }.buildString()
 
-        val code = PlatformAuthLauncher().launchAndGetCode(authUrl)
+        val result = PlatformAuthLauncher().launchAndGetCode(authUrl, oAuthConfig.redirectUri)
         
-        return exchangeCodeForTokens(
-            code = code,
-            codeVerifier = pkce.codeVerifier,
-            clientId = oAuthConfig.clientId,
-            redirectUri = oAuthConfig.redirectUri,
-            clientSecret = oAuthConfig.clientSecret
-        )
+        // Retry token exchange up to 3 times with delay.
+        // When returning from the Custom Tab, Android may briefly fail DNS
+        // resolution as the app regains foreground network access.
+        var lastException: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                return exchangeCodeForTokens(
+                    code = result.code,
+                    codeVerifier = pkce.codeVerifier,
+                    clientId = oAuthConfig.clientId,
+                    redirectUri = result.redirectUri,
+                    clientSecret = oAuthConfig.clientSecret
+                )
+            } catch (e: Exception) {
+                lastException = e
+                Napier.w("Token exchange attempt $attempt failed: ${e.message}")
+                if (attempt < 3) {
+                    kotlinx.coroutines.delay(1000L * attempt)
+                }
+            }
+        }
+        throw lastException!!
     }
 
     suspend fun refreshAccessToken(refreshToken: String): OAuthTokenResponse {

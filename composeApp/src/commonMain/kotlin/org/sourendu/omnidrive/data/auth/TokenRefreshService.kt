@@ -38,7 +38,7 @@ class TokenRefreshService(
 
     suspend fun refreshIfNeeded(accountId: String): Boolean {
         val token = tokenStorage.getToken(accountId) ?: return false
-        val now = Clock.System.now()
+        val now = org.sourendu.omnidrive.util.getCurrentTime()
 
         if (!token.isExpiringSoon(now)) return true
 

@@ -12,8 +12,8 @@ import java.net.URI
 import kotlin.coroutines.resume
 
 actual class PlatformAuthLauncher {
-    actual suspend fun launchAndGetCode(authUrl: String): String {
-        return suspendCancellableCoroutine { continuation ->
+    actual suspend fun launchAndGetCode(authUrl: String, defaultRedirectUri: String): OAuthCodeResult {
+        val code = suspendCancellableCoroutine { continuation ->
             val server = embeddedServer(CIO, port = 8080) {
                 routing {
                     get("/oauth2callback") {
@@ -33,10 +33,8 @@ actual class PlatformAuthLauncher {
             continuation.invokeOnCancellation {
                 server.stop(0, 0)
             }
-        }.also {
-            // Give the server a tiny bit of time to send the response before stopping
-            // Note: In real life we'd launch a coroutine to delay stopping
-            Thread.sleep(500)
         }
+        Thread.sleep(500)
+        return OAuthCodeResult(code = code, redirectUri = defaultRedirectUri)
     }
 }

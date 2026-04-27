@@ -15,13 +15,10 @@ import platform.UIKit.UIWindow
 var authSession: platform.AuthenticationServices.ASWebAuthenticationSession? = null
 
 actual class PlatformAuthLauncher {
-    actual suspend fun launchAndGetCode(authUrl: String): String {
-        return suspendCancellableCoroutine { continuation ->
+    actual suspend fun launchAndGetCode(authUrl: String, defaultRedirectUri: String): OAuthCodeResult {
+        val code = suspendCancellableCoroutine { continuation ->
             val nsUrl = NSURL(string = authUrl)!!
-            val callbackScheme = run {
-                val config = OAuthConfig()
-                config.redirectUri.substringBefore(":")
-            }
+            val callbackScheme = defaultRedirectUri.substringBefore(":")
 
             val session = platform.AuthenticationServices.ASWebAuthenticationSession(
                 uRL = nsUrl,
@@ -60,5 +57,6 @@ actual class PlatformAuthLauncher {
                 authSession = null
             }
         }
+        return OAuthCodeResult(code = code, redirectUri = defaultRedirectUri)
     }
 }

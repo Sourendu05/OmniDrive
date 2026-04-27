@@ -2,13 +2,15 @@ package org.sourendu.omnidrive.di
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.logging.LogLevel
-import io.ktor.client.plugins.logging.Logging
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
 /**
  * Creates the centralized HTTP Client used across the application.
+ *
+ * NOTE: The Ktor Logging plugin has been removed because it causes
+ * StackOverflowError on Android when combined with ContentNegotiation.
+ * Use Napier for application-level logging instead.
  */
 fun createHttpClient(): HttpClient = HttpClient {
     install(ContentNegotiation) {
@@ -16,9 +18,5 @@ fun createHttpClient(): HttpClient = HttpClient {
             ignoreUnknownKeys = true // Drive API frequently adds new fields
             isLenient = true
         })
-    }
-    
-    install(Logging) {
-        level = LogLevel.INFO // Using INFO for production, change to BODY for dev debugging
     }
 }

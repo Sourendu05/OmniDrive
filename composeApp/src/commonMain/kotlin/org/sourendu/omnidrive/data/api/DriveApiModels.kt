@@ -25,8 +25,8 @@ data class DriveFileList(
 
 @Serializable
 data class DriveStorageQuota(
-    val limit: String,
-    val usage: String,
+    val limit: String? = null,
+    val usage: String = "0",
     val usageInDrive: String? = null
 )
 

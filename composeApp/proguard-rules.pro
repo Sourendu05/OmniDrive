@@ -97,3 +97,12 @@
     public static *** v(...);
     public static *** i(...);
 }
+
+# ── Strip Napier debug/verbose logs in release ────────────────────────────────
+# Napier's log methods are no-ops in release when the antilog is not installed,
+# but this ensures R8 fully strips the call sites and string arguments.
+-assumenosideeffects class io.github.aakira.napier.Napier {
+    public static void v(...);
+    public static void d(...);
+    public static void i(...);
+}

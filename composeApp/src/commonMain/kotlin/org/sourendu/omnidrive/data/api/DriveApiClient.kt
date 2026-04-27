@@ -93,8 +93,15 @@ class DriveApiClient(private val httpClient: HttpClient) {
     }
 
     suspend fun createOmniDriveFolder(accessToken: String): String {
-        val existingFolder = findOmniDriveFolder(accessToken)
-        if (existingFolder != null) return existingFolder.id
+        // With drive.file scope, findOmniDriveFolder may throw 403 if
+        // the folder was created outside this app. Gracefully handle this
+        // by just creating a new folder.
+        try {
+            val existingFolder = findOmniDriveFolder(accessToken)
+            if (existingFolder != null) return existingFolder.id
+        } catch (e: Exception) {
+            // Folder not accessible or search failed — create a new one
+        }
 
         val requestBody = DriveFileCreateRequest(
             name = "OmniDrive",

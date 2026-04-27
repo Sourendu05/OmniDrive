@@ -20,3 +20,9 @@ node_modules/
 graphify-out/
 .agents/
 .graphifyignore
+
+# Security — never commit credentials or signing keys
+*.keystore
+*.jks
+google-services.json
+GoogleService-Info.plist

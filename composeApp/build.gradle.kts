@@ -47,7 +47,7 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.activity.compose)
             implementation(libs.koin.android)
-            implementation(libs.ktor.client.android)
+            implementation(libs.ktor.client.okhttp)
             implementation(libs.coroutines.android)
             implementation(libs.androidx.browser)
             implementation(libs.androidx.security.crypto)
@@ -58,6 +58,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
+            implementation(compose.materialIconsExtended)
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.components.uiToolingPreview)
@@ -143,24 +144,25 @@ android {
         versionName   = "1.0.0"
 
         // Read OAuth credentials from local.properties (git-ignored).
-        // Add these keys to local.properties:
-        //   GOOGLE_OAUTH_CLIENT_ID_ANDROID=<your android client id>
+        //
+        // We use a **Desktop** type OAuth client ID because:
+        // - Google blocks custom URI scheme redirects on Android
+        // - We use a loopback HTTP server (http://127.0.0.1:<port>)
+        // - Only Desktop-type clients automatically allow loopback
+        //   redirects on ANY port without pre-registration
+        // - Desktop clients use PKCE — no client secret needed
         val localProps = Properties().also { props ->
             val f = rootProject.file("local.properties")
             if (f.exists()) props.load(f.inputStream())
         }
 
-        val androidClientIdRaw = localProps.getProperty("GOOGLE_OAUTH_CLIENT_ID_ANDROID", "")
-        val androidClientId = androidClientIdRaw.removeSurrounding("\"").removeSurrounding("'")
-        // Reverse the client-ID to form the custom URI scheme used for OAuth redirects
-        // e.g. "123-abc.apps.googleusercontent.com" → "com.googleusercontent.apps.123-abc"
-        val reverseClientId = if (androidClientId.isNotBlank())
-            androidClientId.split(".").reversed().joinToString(".")
-        else
-            "com.googleusercontent.apps.placeholder"
+        val desktopClientIdRaw = localProps.getProperty("GOOGLE_OAUTH_CLIENT_ID_DESKTOP", "")
+        val desktopClientId = desktopClientIdRaw.removeSurrounding("\"").removeSurrounding("'")
+        val desktopSecretRaw = localProps.getProperty("GOOGLE_OAUTH_CLIENT_SECRET_DESKTOP", "")
+        val desktopSecret = desktopSecretRaw.removeSurrounding("\"").removeSurrounding("'")
 
-        manifestPlaceholders["googleOAuthRedirectScheme"] = reverseClientId
-        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$androidClientId\"")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$desktopClientId\"")
+        buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"$desktopSecret\"")
     }
 
     buildFeatures {

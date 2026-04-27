@@ -2,7 +2,7 @@
 
 package org.sourendu.omnidrive.domain.model
 
-import kotlin.time.Instant
+import kotlinx.datetime.Instant
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration.Companion.minutes
 

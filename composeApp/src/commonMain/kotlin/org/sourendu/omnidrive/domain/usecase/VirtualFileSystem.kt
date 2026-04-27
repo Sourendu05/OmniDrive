@@ -2,6 +2,8 @@
 
 package org.sourendu.omnidrive.domain.usecase
 
+import com.benasher44.uuid.uuid4
+import io.github.aakira.napier.Napier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,20 +20,59 @@ import org.sourendu.omnidrive.util.getDeviceId
 
 class VirtualFileSystem(
     private val indexRepository: IndexRepository,
-    private val driveApiClient: DriveApiClient
+    private val driveApiClient: DriveApiClient,
+    private val tokenStorage: org.sourendu.omnidrive.data.local.TokenStorage
 ) {
     // In-memory index — the source of truth for the UI
     private val _files = MutableStateFlow<List<VirtualFile>>(emptyList())
     val files: StateFlow<List<VirtualFile>> = _files.asStateFlow()
-    
+
     private val mutex = Mutex() // Prevents concurrent index modifications
     private var currentIndex: OmniDriveIndex? = null
+    private var _primaryAccount: ConnectedAccount? = null
 
-    // Initialize: load index from Drive
+    /**
+     * Initialize the VFS — loads from local cache first (instant, offline-capable),
+     * then pulls from Drive in background.
+     */
     suspend fun initialize(primaryAccount: ConnectedAccount) {
-        val index = indexRepository.loadIndex(primaryAccount)
-        currentIndex = index
-        _files.value = index?.files ?: emptyList()
+        _primaryAccount = primaryAccount
+
+        // 1. Load from local cache first (instant, works offline)
+        val cachedIndex = indexRepository.loadCachedIndex()
+        if (cachedIndex != null) {
+            currentIndex = cachedIndex
+            _files.value = cachedIndex.files
+            Napier.d("VFS: Loaded ${cachedIndex.files.size} files from local cache")
+        }
+
+        // 2. Try to load from Drive (may fail if offline)
+        try {
+            val driveIndex = indexRepository.loadIndexFromDrive(primaryAccount)
+            if (driveIndex != null) {
+                // Use whichever is newer
+                if (currentIndex == null || driveIndex.version > (currentIndex?.version ?: 0L)) {
+                    currentIndex = driveIndex
+                    _files.value = driveIndex.files
+                    Napier.d("VFS: Updated to Drive index v${driveIndex.version} with ${driveIndex.files.size} files")
+                }
+            }
+        } catch (e: Exception) {
+            Napier.w("VFS: Failed to load from Drive (using cache)", e)
+        }
+    }
+
+    /**
+     * Update in-memory state from a remotely-synced index.
+     * Called by SyncEngine after successful sync.
+     */
+    suspend fun updateFromIndex(index: OmniDriveIndex) {
+        mutex.withLock {
+            if (currentIndex == null || index.version > (currentIndex?.version ?: 0L)) {
+                currentIndex = index
+                _files.value = index.files
+            }
+        }
     }
 
     // List files in a virtual directory
@@ -47,6 +88,8 @@ class VirtualFileSystem(
     suspend fun addFile(file: VirtualFile, primaryAccount: ConnectedAccount) {
         mutex.withLock {
             val existing = _files.value.toMutableList()
+            // Avoid duplicates
+            existing.removeAll { it.driveFileId == file.driveFileId }
             existing.add(file)
             _files.value = existing
             persistIndex(primaryAccount, existing)
@@ -66,21 +109,64 @@ class VirtualFileSystem(
     // Rename/move a virtual path
     suspend fun renameFile(
         fileId: String,
-        newPath: String,
+        newName: String,
         primaryAccount: ConnectedAccount
     ) {
         mutex.withLock {
             val existing = _files.value.toMutableList()
             val index = existing.indexOfFirst { it.id == fileId }
             if (index >= 0) {
-                val newName = newPath.substringAfterLast('/')
-                existing[index] = existing[index].copy(
+                val file = existing[index]
+                val parentPath = file.virtualPath.substringBeforeLast('/', "")
+                val newPath = if (parentPath.isEmpty()) "/$newName" else "$parentPath/$newName"
+
+                // Rename on Drive too
+                try {
+                    val token = tokenStorage.getToken(file.accountId)
+                    if (token != null) {
+                        driveApiClient.renameFile(file.driveFileId, newName, token.accessToken)
+                    }
+                } catch (e: Exception) {
+                    Napier.e("Failed to rename file on Drive", e)
+                }
+
+                existing[index] = file.copy(
                     virtualPath = newPath,
                     name = newName
                 )
                 _files.value = existing
                 persistIndex(primaryAccount, existing)
             }
+        }
+    }
+
+    // Create a virtual folder
+    suspend fun createFolder(
+        folderName: String,
+        parentPath: String,
+        primaryAccount: ConnectedAccount
+    ) {
+        mutex.withLock {
+            val normalizedParent = parentPath.trimEnd('/')
+            val folderPath = if (normalizedParent.isEmpty()) "/$folderName" else "$normalizedParent/$folderName"
+
+            val folder = VirtualFile(
+                id = uuid4().toString(),
+                name = folderName,
+                virtualPath = folderPath,
+                driveFileId = "", // Virtual folders don't need a Drive ID
+                accountId = primaryAccount.id,
+                mimeType = "application/vnd.google-apps.folder",
+                size = 0L,
+                modifiedAt = org.sourendu.omnidrive.util.getCurrentTime(),
+                createdAt = org.sourendu.omnidrive.util.getCurrentTime(),
+                isFolder = true
+            )
+
+            val existing = _files.value.toMutableList()
+            existing.add(folder)
+            _files.value = existing
+            persistIndex(primaryAccount, existing)
         }
     }
 
@@ -103,10 +189,25 @@ class VirtualFileSystem(
         val newIndex = OmniDriveIndex(
             version = (prev?.version ?: 0L) + 1L,
             files = files,
-            lastModifiedAt = Clock.System.now(),
+            lastModifiedAt = org.sourendu.omnidrive.util.getCurrentTime(),
             lastModifiedByDeviceId = getDeviceId()
         )
         indexRepository.saveIndex(newIndex, primaryAccount)
         currentIndex = newIndex
+    }
+
+    fun getFileById(id: String): VirtualFile? {
+        return _files.value.find { it.id == id }
+    }
+
+    fun getAllFiles(): List<VirtualFile> {
+        return _files.value
+    }
+
+    suspend fun deleteFileFromDrive(file: VirtualFile, account: ConnectedAccount, primaryAccount: ConnectedAccount) {
+        val token = tokenStorage.getToken(account.id)
+            ?: throw IllegalStateException("Token not found for account")
+        driveApiClient.deleteFile(file.driveFileId, token.accessToken)
+        removeFile(file.id, primaryAccount)
     }
 }
